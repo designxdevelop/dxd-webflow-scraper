@@ -12,8 +12,8 @@
   // No fallback origin behind the proxied DNS record: roll back with `wrangler rollback`, not by removing the route.
   "routes": [{ "pattern": "zip-api.designxdevelop.com/*", "zone_name": "designxdevelop.com" }],
 
-  // Every minute: schedules + wake the crawler. No-op until CRAWLER_OWNS_QUEUE = "true".
-  "triggers": { "crons": ["* * * * *"] },
+  // Every 5 minutes: schedules + wake the crawler. No-op until CRAWLER_OWNS_QUEUE = "true".
+  "triggers": { "crons": ["*/5 * * * *"] },
 
   // dxd-site-archiver-db -> PlanetScale dxd-apps / archiver via PgBouncer (port 6432), origin connection limit 5.
   // Query caching disabled: the UI polls crawl status and must see fresh rows.

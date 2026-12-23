@@ -5,7 +5,7 @@ This document reflects the active implementation as of 2026-10-18, after the mov
 ## Runtime Topology
 
 - Web UI (`apps/web`): React SPA built with Vite + TanStack Router, served as static assets by the `dxd-archiver-web` Worker.
-- API (`apps/api`): Hono app on the `dxd-archiver-api` Worker (Smart Placement). Exposes authenticated CRUD + crawl endpoints, runs the every-minute cron tick, and owns the `Crawler` container Durable Object.
+- API (`apps/api`): Hono app on the `dxd-archiver-api` Worker (Smart Placement). Exposes authenticated CRUD + crawl endpoints, runs the every-5-minutes cron tick, and owns the `Crawler` container Durable Object.
 - Crawler (`services/worker`): Playwright crawl process that runs in a Cloudflare Container. It claims `pending` rows from Postgres, processes them, and exits when there is nothing left to do.
 - Hosting Worker (`apps/hosting-worker`): `dxd-backup-hosting`, serves published backups on client custom hostnames from R2.
 - Shared packages:
@@ -43,7 +43,7 @@ Railway is no longer used. The Railway project was deleted on 2026-10-18.
 
 1. UI calls API (`/api/sites`, `/api/crawls`, `/api/settings`).
 2. API writes DB records (`status = 'pending'`) and wakes the crawler container via `QueueClient`.
-3. Every minute the API cron tick (`apps/api/src/scheduler.ts`) creates crawls for due schedules and wakes the container if any work is outstanding.
+3. Every 5 minutes the API cron tick (`apps/api/src/scheduler.ts`) creates crawls for due schedules and wakes the container if any work is outstanding.
 4. The crawler claims rows with `FOR UPDATE SKIP LOCKED`, writes progress and logs to the DB, streams archives to R2, and publishes hosted backups.
 5. The UI polls `GET /api/crawls/:id` for live progress and logs.
 6. Completed archives are served via the API download endpoint; published backups are served by the hosting Worker.

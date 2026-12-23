@@ -6,7 +6,7 @@ import { getNextScheduledAt } from "./routes/sites.utils.js";
 const ACTIVE_CRAWL_STATUSES = ["pending", "running", "archiving", "uploading"];
 
 /**
- * Cron tick (every minute): create crawls for due schedules, then wake the crawler if any
+ * Cron tick (every 5 minutes): create crawls for due schedules, then wake the crawler if any
  * work is outstanding. Waking a running container just renews its activity timeout; waking
  * it when a row is stuck "running" restarts it, and the new instance fails the orphan.
  */

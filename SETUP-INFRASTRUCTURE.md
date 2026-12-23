@@ -11,7 +11,7 @@ All Cloudflare resources live in the "Design X Develop" account.
                  (Worker route)                  (Worker route)
                           │                               │
                  ┌────────▼────────┐             ┌────────▼────────┐
-                 │ dxd-archiver-web│   fetch     │ dxd-archiver-api│  cron: every minute
+                 │ dxd-archiver-web│   fetch     │ dxd-archiver-api│  cron: every 5 min
                  │ (Vite SPA,      │────────────►│ (Hono, Smart    │
                  │  static assets) │             │  Placement)     │
                  └─────────────────┘             └──┬──────┬────┬──┘
@@ -76,7 +76,7 @@ If the database moves, update the Hyperdrive origin and the `CRAWLER_DATABASE_UR
 
 ## Step 4: Deploy the API Worker and Crawler Container
 
-`apps/api/wrangler.jsonc` defines the `dxd-archiver-api` Worker, its route, the every-minute cron trigger, the Hyperdrive and R2 bindings, and the `Crawler` container (built from `services/worker/Dockerfile`, `instance_type` `standard-1`, `max_instances` 1). Non-secret settings are in `vars` there.
+`apps/api/wrangler.jsonc` defines the `dxd-archiver-api` Worker, its route, the every-5-minutes cron trigger, the Hyperdrive and R2 bindings, and the `Crawler` container (built from `services/worker/Dockerfile`, `instance_type` `standard-1`, `max_instances` 1). Non-secret settings are in `vars` there.
 
 Set secrets with `wrangler secret put` in `apps/api`:
 

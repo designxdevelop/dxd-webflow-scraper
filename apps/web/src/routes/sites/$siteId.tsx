@@ -119,7 +119,6 @@ function SiteDetailPage() {
     mutationFn: () => sitesApi.startCrawl(siteId),
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["sites"] });
-      queryClient.invalidateQueries({ queryKey: ["sites", siteId] });
       queryClient.invalidateQueries({ queryKey: ["crawls"] });
       navigate({ to: "/crawls/$crawlId", params: { crawlId: data.crawl.id } });
     },

@@ -30,7 +30,6 @@ function CrawlDetailPage() {
   const cancelMutation = useMutation({
     mutationFn: () => crawlsApi.cancel(crawlId),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["crawls", crawlId] });
       queryClient.invalidateQueries({ queryKey: ["crawls"] });
       queryClient.invalidateQueries({ queryKey: ["sites"] });
     },

@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   ACTIVE_CRAWLS_POLL_MS,
-  ACTIVE_CRAWL_STATUSES,
   ACTIVE_SITES_POLL_MS,
   IDLE_POLL_MS,
   dashboardCrawlsPollInterval,
   dashboardSitesPollInterval,
   hasActiveOrUncertainDashboardWork,
 } from "./dashboard-polling";
+
+const fastStatuses = ["pending", "running", "archiving", "uploading", "unknown-future-phase"];
 
 describe("dashboard adaptive polling", () => {
   it("backs off both feeds to 30s when all sites and recent crawls are idle", () => {
@@ -19,6 +20,7 @@ describe("dashboard adaptive polling", () => {
         sites: [
           { lastCrawl: null },
           { lastCrawl: { status: "completed" } },
+          { lastCrawl: { status: "timed_out" } },
           { lastCrawl: { status: "failed" } },
           { lastCrawl: { status: "cancelled" } },
         ],
@@ -46,7 +48,7 @@ describe("dashboard adaptive polling", () => {
   });
 
   it("keeps fast polling for every active status on any site's last crawl", () => {
-    for (const status of ACTIVE_CRAWL_STATUSES) {
+    for (const status of fastStatuses) {
       const input = {
         sitesStatus: "success",
         crawlsStatus: "success",
@@ -59,7 +61,7 @@ describe("dashboard adaptive polling", () => {
   });
 
   it("keeps fast polling for every active status in the recent crawls list", () => {
-    for (const status of ACTIVE_CRAWL_STATUSES) {
+    for (const status of fastStatuses) {
       const input = {
         sitesStatus: "success",
         crawlsStatus: "success",

@@ -1,9 +1,4 @@
-export const ACTIVE_CRAWL_STATUSES = new Set([
-  "pending",
-  "running",
-  "archiving",
-  "uploading",
-]);
+const terminalStatuses = new Set(["completed", "failed", "cancelled", "timed_out"]);
 
 export const IDLE_POLL_MS = 30_000;
 export const ACTIVE_SITES_POLL_MS = 10_000;
@@ -32,20 +27,19 @@ export function hasActiveOrUncertainDashboardWork({
   crawlsStatus,
 }: DashboardActivityInput): boolean {
   if (!sitesData || !crawlsData) return true;
-  if (sitesStatus && sitesStatus !== "success") return true;
-  if (crawlsStatus && crawlsStatus !== "success") return true;
+  if (sitesStatus !== "success" || crawlsStatus !== "success") return true;
 
   for (const site of sitesData.sites) {
-    if (!site.lastCrawl) continue;
-    const status = site.lastCrawl.status;
-    if (!status || ACTIVE_CRAWL_STATUSES.has(status)) {
+    if (site.lastCrawl === null) continue;
+    const status = site.lastCrawl?.status;
+    if (!status || !terminalStatuses.has(status)) {
       return true;
     }
   }
 
   for (const crawl of crawlsData.crawls) {
     const status = crawl.status;
-    if (!status || ACTIVE_CRAWL_STATUSES.has(status)) {
+    if (!status || !terminalStatuses.has(status)) {
       return true;
     }
   }

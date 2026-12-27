@@ -1,9 +1,31 @@
-import { and, eq, inArray, lte } from "drizzle-orm";
+import { and, eq, exists, inArray, lte, sql } from "drizzle-orm";
 import type { Database } from "./db/client.js";
 import { crawls, sitePublications, sites } from "./db/schema.js";
 import { getNextScheduledAt } from "./routes/sites.utils.js";
 
-const ACTIVE_CRAWL_STATUSES = ["pending", "running", "archiving", "uploading"];
+export const ACTIVE_CRAWL_STATUSES = ["pending", "running", "archiving", "uploading"] as const;
+export const ACTIVE_PUBLICATION_STATUSES = ["pending", "publishing"] as const;
+
+export function buildOutstandingWorkProbeQuery(db: Database) {
+  const crawlProbe = db
+    .select({ one: sql`1` })
+    .from(crawls)
+    .where(inArray(crawls.status, [...ACTIVE_CRAWL_STATUSES]));
+  const publicationProbe = db
+    .select({ one: sql`1` })
+    .from(sitePublications)
+    .where(inArray(sitePublications.status, [...ACTIVE_PUBLICATION_STATUSES]));
+
+  return sql`select (${exists(crawlProbe)} or ${exists(publicationProbe)}) as "hasWork"`;
+}
+
+export async function hasOutstandingWork(db: Database): Promise<boolean> {
+  const result = await db.execute<{ hasWork: boolean }>(buildOutstandingWorkProbeQuery(db));
+  const rows = Array.isArray(result)
+    ? result
+    : ((result as { rows?: Array<{ hasWork?: unknown }> }).rows ?? []);
+  return Boolean(rows[0]?.hasWork);
+}
 
 /**
  * Cron tick (every 5 minutes): create crawls for due schedules, then wake the crawler if any
@@ -26,7 +48,7 @@ export async function runScheduledTick(db: Database, kick: () => Promise<void>):
     if (claimed.length === 0) continue;
 
     const existing = await db.query.crawls.findFirst({
-      where: and(eq(crawls.siteId, site.id), inArray(crawls.status, ACTIVE_CRAWL_STATUSES)),
+      where: and(eq(crawls.siteId, site.id), inArray(crawls.status, [...ACTIVE_CRAWL_STATUSES])),
     });
     if (existing) {
       console.log(`[Scheduler] Skipping ${site.name}; crawl already ${existing.status}`);
@@ -37,15 +59,7 @@ export async function runScheduledTick(db: Database, kick: () => Promise<void>):
     console.log(`[Scheduler] Queued scheduled crawl for ${site.name}`);
   }
 
-  const activeCrawl = await db.query.crawls.findFirst({
-    where: inArray(crawls.status, ACTIVE_CRAWL_STATUSES),
-    columns: { id: true },
-  });
-  const pendingPublication = await db.query.sitePublications.findFirst({
-    where: inArray(sitePublications.status, ["pending", "publishing"]),
-    columns: { id: true },
-  });
-  if (activeCrawl || pendingPublication) {
+  if (await hasOutstandingWork(db)) {
     await kick();
   }
 }

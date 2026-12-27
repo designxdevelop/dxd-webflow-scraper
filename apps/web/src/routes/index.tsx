@@ -1,7 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { ApiError, sitesApi, crawlsApi } from "@/lib/api";
+import {
+  dashboardCrawlsPollInterval,
+  dashboardSitesPollInterval,
+} from "@/lib/dashboard-polling";
 import { formatToMountainDate } from "@/lib/date";
 import { SiteFavicon } from "@/components/site-favicon";
 import { Globe, Clock, ArrowRight, Activity, TrendingUp, Layers, Plus } from "lucide-react";
@@ -37,16 +41,34 @@ const itemVariants = {
 
 function DashboardPage() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  const getActivityInput = () => {
+    const sitesState = queryClient.getQueryState<Awaited<ReturnType<typeof sitesApi.list>>>(["sites"]);
+    const crawlsState = queryClient.getQueryState<Awaited<ReturnType<typeof crawlsApi.list>>>([
+      "crawls",
+      { limit: 5 },
+    ]);
+    return {
+      sitesData: sitesState?.data,
+      crawlsData: crawlsState?.data,
+      sitesStatus: sitesState?.status,
+      crawlsStatus: crawlsState?.status,
+    };
+  };
+
   const { data: sitesData, error: sitesError } = useQuery({
     queryKey: ["sites"],
     queryFn: sitesApi.list,
-    refetchInterval: 10000,
+    refetchInterval: () => dashboardSitesPollInterval(getActivityInput()),
+    refetchOnWindowFocus: "always",
   });
 
   const { data: crawlsData, error: crawlsError } = useQuery({
     queryKey: ["crawls", { limit: 5 }],
     queryFn: () => crawlsApi.list({ limit: 5 }),
-    refetchInterval: 5000,
+    refetchInterval: () => dashboardCrawlsPollInterval(getActivityInput()),
+    refetchOnWindowFocus: "always",
   });
 
   useEffect(() => {

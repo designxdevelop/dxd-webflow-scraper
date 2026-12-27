@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { desc, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/postgres-js";
 import { Hono } from "hono";
+import * as schema from "../db/schema.js";
 import type { AppEnv } from "../env.js";
 import { hostingRoutes } from "./hosting.js";
 
@@ -209,5 +212,102 @@ describe("hosting routes", () => {
       globalThis.fetch = originalFetch;
       Object.assign(process.env, originalEnv);
     }
+  });
+
+  it("loads site hosting settings, publications and domains via one relational query and preserves 404", async () => {
+    const publications = [
+      { id: "pub-2", createdAt: "2026-02-01T00:00:00Z", crawl: { id: "crawl-2", status: "completed" } },
+      { id: "pub-1", createdAt: "2026-01-01T00:00:00Z", crawl: { id: "crawl-1", status: "completed" } },
+    ];
+    const domains = [
+      { id: "dom-1", hostname: "a.example.com", activePublication: { id: "pub-2" } },
+    ];
+    let receivedConfig: any = null;
+    let findFirstCalls = 0;
+
+    const app = new Hono<AppEnv>();
+    const db = {
+      query: {
+        sites: {
+          findFirst: async (config: any) => {
+            findFirstCalls += 1;
+            receivedConfig = config;
+            if (findFirstCalls === 2) return null;
+            return {
+              id: "site-1",
+              hostingAutoPublish: false,
+              hostingBillingEmail: "billing@example.com",
+              hostingPaymentLinkUrl: null,
+              hostingBillingStatus: "paid",
+              publications,
+              domains,
+            };
+          },
+        },
+        sitePublications: {
+          findMany: async () => {
+            throw new Error("should not query sitePublications separately");
+          },
+        },
+        siteDomains: {
+          findMany: async () => {
+            throw new Error("should not query siteDomains separately");
+          },
+        },
+      },
+    };
+
+    app.use("*", async (c, next) => {
+      c.set("db", db as any);
+      await next();
+    });
+    app.route("/api/sites", hostingRoutes);
+
+    const ok = await app.request("/api/sites/site-1/hosting");
+    assert.equal(ok.status, 200);
+    const body = (await ok.json()) as any;
+    assert.equal(findFirstCalls, 1);
+    assert.deepEqual(body.publications, publications);
+    assert.deepEqual(body.domains, domains);
+    assert.deepEqual(body.settings, {
+      hostingAutoPublish: false,
+      hostingBillingEmail: "billing@example.com",
+      hostingPaymentLinkUrl: null,
+      hostingBillingStatus: "paid",
+    });
+    assert.ok(receivedConfig?.with?.publications?.with?.crawl);
+    assert.ok(receivedConfig?.with?.domains?.with?.activePublication);
+
+    const missing = await app.request("/api/sites/missing/hosting");
+    assert.equal(missing.status, 404);
+    assert.deepEqual(await missing.json(), { error: "Site not found" });
+
+    // Confirm Drizzle compiles the relational query into a single SQL statement using lateral json_agg subqueries.
+    const compiled = drizzle
+      .mock({ schema })
+      .query.sites.findFirst({
+        where: eq(schema.sites.id, "00000000-0000-0000-0000-000000000001"),
+        columns: {
+          id: true,
+          hostingAutoPublish: true,
+          hostingBillingEmail: true,
+          hostingPaymentLinkUrl: true,
+          hostingBillingStatus: true,
+        },
+        with: {
+          publications: {
+            orderBy: desc(schema.sitePublications.createdAt),
+            with: { crawl: true },
+          },
+          domains: {
+            orderBy: desc(schema.siteDomains.createdAt),
+            with: { activePublication: true },
+          },
+        },
+      })
+      .toSQL();
+    assert.match(compiled.sql, /left join lateral/i);
+    assert.match(compiled.sql, /json_agg/i);
+    assert.doesNotMatch(compiled.sql, /"redirects_csv"/i);
   });
 });

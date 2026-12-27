@@ -208,21 +208,27 @@ app.get("/:siteId/hosting", async (c) => {
   const db = c.get("db");
   const siteId = c.req.param("siteId");
 
-  const site = await db.query.sites.findFirst({ where: eq(sites.id, siteId) });
+  const site = await db.query.sites.findFirst({
+    where: eq(sites.id, siteId),
+    columns: {
+      id: true,
+      hostingAutoPublish: true,
+      hostingBillingEmail: true,
+      hostingPaymentLinkUrl: true,
+      hostingBillingStatus: true,
+    },
+    with: {
+      publications: {
+        orderBy: desc(sitePublications.createdAt),
+        with: { crawl: true },
+      },
+      domains: {
+        orderBy: desc(siteDomains.createdAt),
+        with: { activePublication: true },
+      },
+    },
+  });
   if (!site) return c.json({ error: "Site not found" }, 404);
-
-  const [publications, domains] = await Promise.all([
-    db.query.sitePublications.findMany({
-      where: eq(sitePublications.siteId, siteId),
-      orderBy: desc(sitePublications.createdAt),
-      with: { crawl: true },
-    }),
-    db.query.siteDomains.findMany({
-      where: eq(siteDomains.siteId, siteId),
-      orderBy: desc(siteDomains.createdAt),
-      with: { activePublication: true },
-    }),
-  ]);
 
   return c.json({
     cnameTarget: getOptionalHostingCnameTarget(),
@@ -232,8 +238,8 @@ app.get("/:siteId/hosting", async (c) => {
       hostingPaymentLinkUrl: site.hostingPaymentLinkUrl,
       hostingBillingStatus: site.hostingBillingStatus ?? "not_sent",
     },
-    publications,
-    domains,
+    publications: site.publications ?? [],
+    domains: site.domains ?? [],
   });
 });
 

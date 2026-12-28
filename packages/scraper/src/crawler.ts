@@ -2,7 +2,7 @@ import path from "node:path";
 import os from "node:os";
 import nodeFs from "node:fs/promises";
 import fs from "fs-extra";
-import { chromium, Browser } from "playwright";
+import { chromium, type Browser } from "bloodwright-core";
 import { fetchSitemapUrls } from "./sitemap-parser.js";
 import { AssetDownloader } from "./asset-downloader.js";
 import { AssetCache } from "./asset-cache.js";

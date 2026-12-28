@@ -18,12 +18,13 @@
     "test": "bun test src/*.test.ts"
   },
   "dependencies": {
+    "bloodwright-core": "^0.1.0-alpha.1",
     "cheerio": "^1.2.0",
     "domhandler": "^5.0.3",
     "fast-xml-parser": "^5.11.2",
     "fs-extra": "^11.4.1",
     "p-limit": "^7.3.3",
-    "playwright": "^1.64.1"
+    "playwright": "^1.66.1"
   },
   "devDependencies": {
     "@types/fs-extra": "^11.0.4",

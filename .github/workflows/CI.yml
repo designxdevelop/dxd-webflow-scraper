@@ -17,16 +17,31 @@ jobs:
     timeout-minutes: 15
 
     steps:
+      - name: Verify device check
+        id: device
+        if: >-
+          github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          github.repository == 'designxdevelop/dxd-webflow-scraper' && github.run_attempt == 1 &&
+          vars.DXD_CI_RECEIPT != ''
+        continue-on-error: true
+        uses: designxdevelop/.github/device-ci@367c70b4af6f2fea24d01973d99716309c6673a3
+        with:
+          receipt: ${{ vars.DXD_CI_RECEIPT }}
+
       - name: Checkout
+        if: &hosted steps.device.outcome != 'success' || steps.device.outputs.verified != 'true'
         uses: actions/checkout@v6
 
       - name: Setup Bun
+        if: *hosted
         uses: oven-sh/setup-bun@v2.2.0
         with:
           bun-version: "1.3.9"
 
       - name: Install dependencies
+        if: *hosted
         run: bun install --frozen-lockfile
 
       - name: Run verify
+        if: *hosted
         run: bun run verify

@@ -18,6 +18,7 @@
     "start:worker": "bun run --filter @dxd/worker start",
     "lint": "turbo lint",
     "test": "bun test apps/api/src apps/web/src/lib packages/scraper/src packages/storage/src services/worker/src",
+    "test:kitesurf": "bun run --filter @dxd/scraper build && node --experimental-strip-types packages/scraper/scripts/kitesurf-smoke.ts",
     "verify": "bun run lint && bun run test",
     "db:generate": "turbo db:generate --filter=@dxd/api",
     "db:migrate": "turbo db:migrate --filter=@dxd/api",

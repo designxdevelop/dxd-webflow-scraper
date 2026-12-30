@@ -1,0 +1,5 @@
+{
+  "name": "dxd-scraper-kitesurf-smoke",
+  "compatibility_date": "2026-10-01",
+  "browser": { "binding": "KITESURF_BROWSER", "remote": true }
+}

@@ -20,6 +20,7 @@
   "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "c0bd95a95ffc438aa3ebb25f8766b6a5" }],
   "r2_buckets": [{ "binding": "STORAGE_BUCKET", "bucket_name": "dxd-site-scraper" }],
 
+  "browser": { "binding": "KITESURF_BROWSER" },
   "containers": [
     {
       "class_name": "Crawler",
@@ -54,6 +55,7 @@
     "AWS_RESPONSE_CHECKSUM_VALIDATION": "WHEN_SUPPORTED",
     "ARCHIVE_ZLIB_LEVEL": "1",
     "ASSET_CACHE_ENABLED": "true",
+    "CRAWL_KITESURF_MODE": "prefer",
     "CRAWL_ASSET_CONCURRENCY": "6",
     "CRAWL_PAGE_ASSET_CONCURRENCY": "6",
     "CRAWL_MAX_BINARY_ASSET_BYTES": "26214400",

@@ -7,6 +7,7 @@ import { fetchSitemapUrls } from "./sitemap-parser.js";
 import { AssetDownloader } from "./asset-downloader.js";
 import { AssetCache } from "./asset-cache.js";
 import { processPage } from "./page-processor.js";
+import { createKitesurfRenderer } from "./kitesurf.js";
 import { CrawlOptions, CrawlResult, CrawlState, CrawlProgress } from "./types.js";
 import { log, runWithLogCallback } from "./logger.js";
 import { captureMemorySnapshot, formatMemoryBytes, formatMemorySnapshot } from "./memory.js";
@@ -526,6 +527,7 @@ export async function crawlSite(options: CrawlOptions): Promise<CrawlResult> {
       });
       await assetDownloader.init();
 
+      const kitesurf = createKitesurfRenderer(options.baseUrl);
       const cpuCount = os.cpus().length;
       const configuredMaxConcurrency = readPositiveInt("MAX_CRAWL_CONCURRENCY", 30);
       const requestedConcurrency = Math.max(1, options.concurrency);
@@ -578,7 +580,7 @@ export async function crawlSite(options: CrawlOptions): Promise<CrawlResult> {
         `Runtime plan: ${cpuCount} CPUs, process RSS ${formatMemoryBytes(runtimePlan.processRssBytes)}, ` +
           `${runtimePlan.memorySource} available memory ${formatMemoryBytes(runtimePlan.availableMemoryBytes)}, ` +
           `container limit ${runtimePlan.containerLimitBytes ? formatMemoryBytes(runtimePlan.containerLimitBytes) : "unbounded"}. ` +
-          `Launching ${numBrowsers} browser(s) with ${concurrencyPerBrowser} pages each (${effectiveConcurrency} total concurrency)`
+          `${kitesurf?.mode === "prefer" ? "Reserving" : "Launching"} ${numBrowsers} browser(s) with ${concurrencyPerBrowser} pages each (${effectiveConcurrency} total concurrency)`
       );
       await recordMemorySnapshot("before browser launch", {
         effectiveConcurrency,
@@ -610,6 +612,7 @@ export async function crawlSite(options: CrawlOptions): Promise<CrawlResult> {
       const maxTotalUrls = options.maxPages ?? Infinity;
       const staticFastPath = options.staticFastPath !== false;
       let staticPageCount = 0;
+      let kitesurfPageCount = 0;
 
       if (sitemapOnly && options.discoverLinks) {
         log.info("sitemapOnly mode enabled — link discovery disabled");
@@ -672,7 +675,7 @@ export async function crawlSite(options: CrawlOptions): Promise<CrawlResult> {
         const newBrowser = await chromium.launch({ headless: true });
         browsers[browserIndex] = newBrowser;
 
-        log.warn(`Recovered browser ${browserIndex + 1} after unexpected Playwright close.`);
+        if (oldBrowser) log.warn(`Recovered browser ${browserIndex + 1} after unexpected Playwright close.`);
       })();
 
       browserRecoveries[browserIndex] = recovery;
@@ -684,15 +687,18 @@ export async function crawlSite(options: CrawlOptions): Promise<CrawlResult> {
     }
 
       try {
-      for (let i = 0; i < numBrowsers; i++) {
-        await assertNotAborted(options);
-        const browser = await chromium.launch({ headless: true });
-        browsers.push(browser);
+      // Keep the warm pool by default. In prefer mode, share a lazy launch per
+      // worker group so static and remote-only crawls never start a local process.
+      if (kitesurf?.mode !== "prefer") {
+        for (let i = 0; i < numBrowsers; i++) {
+          await assertNotAborted(options);
+          browsers.push(await chromium.launch({ headless: true }));
+        }
       }
 
       // B2: Shared work queue — each browser worker pulls from the same pool
       await Promise.all(
-        browsers.map(async (_browser, browserIndex) => {
+        Array.from({ length: numBrowsers }, async (_, browserIndex) => {
           const workerCount = Math.max(1, Math.min(concurrencyPerBrowser, urlQueue.length));
 
           const workers = Array.from({ length: workerCount }, async () => {
@@ -720,7 +726,11 @@ export async function crawlSite(options: CrawlOptions): Promise<CrawlResult> {
                       (pageSignal) =>
                         processPage({
                           url,
-                          browser: browsers[browserIndex]!,
+                          browser: async () => {
+                            if (!browsers[browserIndex]) await recoverBrowserContext(browserIndex);
+                            return browsers[browserIndex]!;
+                          },
+                          kitesurf,
                           outputDir: resolvedOutput,
                           assets: assetDownloader,
                           removeWebflowBadge: options.removeWebflowBadge ?? true,
@@ -747,6 +757,8 @@ export async function crawlSite(options: CrawlOptions): Promise<CrawlResult> {
                 const { relativePath, html } = pageResult;
                 if (pageResult.static) {
                   staticPageCount += 1;
+                } else if (pageResult.kitesurf === "archived") {
+                  kitesurfPageCount += 1;
                 }
 
                 succeededCount += 1;
@@ -836,6 +848,9 @@ export async function crawlSite(options: CrawlOptions): Promise<CrawlResult> {
           `Static fast-path: ${staticPageCount}/${succeededCount} pages processed without Playwright`,
         );
       }
+      if (kitesurf?.mode === "prefer") {
+        log.info(`Kitesurf archived ${kitesurfPageCount} page(s) in this run`);
+      }
       await recordMemorySnapshot("crawl complete", {
         total: finalTotalUrls,
         succeeded: succeededCount,
@@ -848,6 +863,7 @@ export async function crawlSite(options: CrawlOptions): Promise<CrawlResult> {
         failed: failedCount,
         durationMs: Date.now() - startedAt,
         staticPages: staticPageCount,
+        kitesurfPages: kitesurfPageCount,
         cacheHitRate,
       };
     } catch (error) {

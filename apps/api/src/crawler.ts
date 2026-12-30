@@ -1,8 +1,7 @@
 import { Container } from "@cloudflare/containers";
 import type { Env } from "./index.js";
-
-// Env passed through to the crawler process (services/worker): queue flag, storage and tuning knobs.
-const PASSTHROUGH = /^(CRAWLER_OWNS_QUEUE|STORAGE_TYPE|R2_|AWS_|CRAWL_|ARCHIVE_|ASSET_|MAX_SITE_CONCURRENCY)/;
+import { renderKitesurf } from "./kitesurf.js";
+import { crawlerEnv } from "./crawler-env.js";
 
 /**
  * Singleton crawler container. It has no HTTP server: it drains the Postgres queue and exits,
@@ -10,6 +9,11 @@ const PASSTHROUGH = /^(CRAWLER_OWNS_QUEUE|STORAGE_TYPE|R2_|AWS_|CRAWL_|ARCHIVE_|
  * is running renew it.
  */
 export class Crawler extends Container<Env> {
+  // Register via the inherited setter so ContainerProxy can look up this class.
+  static {
+    this.outboundByHost = { "kitesurf.internal": renderKitesurf };
+  }
+
   sleepAfter = "2h";
 
   async kick(crawlId?: string): Promise<void> {
@@ -18,13 +22,7 @@ export class Crawler extends Container<Env> {
       return;
     }
 
-    const envVars: Record<string, string> = { DATABASE_URL: this.env.CRAWLER_DATABASE_URL };
-    for (const [key, value] of Object.entries(this.env)) {
-      if (PASSTHROUGH.test(key) && typeof value === "string") envVars[key] = value;
-    }
-    if (crawlId) envVars.CRAWL_ID = crawlId;
-
-    await this.start({ envVars });
+    await this.start({ envVars: crawlerEnv(this.env, crawlId) });
   }
 
   override onStop(params: { exitCode?: number; reason?: string }) {

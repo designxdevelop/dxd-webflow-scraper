@@ -1,6 +1,7 @@
 import path from "node:path";
 import fs from "fs-extra";
-import { Browser, BrowserContext } from "playwright";
+import type { Browser, BrowserContext } from "playwright";
+import { logKitesurfComparison, type KitesurfRenderer } from "./kitesurf.js";
 import { AssetDownloader } from "./asset-downloader.js";
 import { readPositiveIntEnv, runWithConcurrencyLimit } from "./concurrency.js";
 import { rewriteHtmlDocument } from "./url-rewriter.js";
@@ -10,7 +11,8 @@ import { log } from "./logger.js";
 interface PageProcessorOptions {
   url: string;
   /** Create a fresh browser context for each dynamic page to avoid long-lived Chromium retention. */
-  browser: Browser;
+  browser: Browser | (() => Promise<Browser>);
+  kitesurf?: KitesurfRenderer;
   outputDir: string;
   assets: AssetDownloader;
   removeWebflowBadge?: boolean;
@@ -78,12 +80,13 @@ function shouldUsePlaywrightForDetection(detection: DynamicContentDetection): bo
 
 /**
  * Attempt to process a page without Playwright by fetching static HTML and
- * running it through the Cheerio-based rewriter pipeline. Returns null when
- * the page requires dynamic processing so the caller can fall back to
- * Playwright.
+ * running it through the Cheerio-based rewriter pipeline. Only a successful,
+ * direct response can qualify for a remote render. All other failures use Chromium.
  */
-async function tryStaticPath(options: PageProcessorOptions): Promise<PageResult | null> {
-  const { url, outputDir, assets, removeWebflowBadge = true, signal } = options;
+async function tryStaticPath(options: PageProcessorOptions): Promise<PageResult | { source: string } | null> {
+  const { url, signal } = options;
+
+  if (signal?.aborted) return null;
 
   // Combine the crawl's abort signal with a 10-second timeout so that
   // cancellation requests propagate into the static-path fetch.
@@ -91,7 +94,6 @@ async function tryStaticPath(options: PageProcessorOptions): Promise<PageResult 
   const timeout = setTimeout(() => controller.abort(), 10_000);
 
   const onParentAbort = () => controller.abort();
-  if (signal?.aborted) return null;
   signal?.addEventListener("abort", onParentAbort, { once: true });
 
   try {
@@ -115,11 +117,11 @@ async function tryStaticPath(options: PageProcessorOptions): Promise<PageResult 
     const html = await res.text();
     const detection = detectDynamicContent(html);
 
-    if (shouldUsePlaywrightForDetection(detection)) {
-      log.debug(
-        `Page ${url} has dynamic content (${detection.reasons.join(", ")}), using Playwright`,
-        url,
-      );
+    if (options.tryStaticFirst === false || shouldUsePlaywrightForDetection(detection)) {
+      // Chunk discovery needs Chromium's network events and interaction triggers.
+      if (options.kitesurf && !res.redirected && detection.reasons.every(reason => reason === "lazy-media")) {
+        return { source: html };
+      }
       return null;
     }
 
@@ -129,13 +131,7 @@ async function tryStaticPath(options: PageProcessorOptions): Promise<PageResult 
       log.debug(`Page ${url} is static, using fast path`, url);
     }
 
-    const rewritten = await rewriteHtmlDocument({ html, pageUrl: url, assets, removeWebflowBadge });
-    const relativePath = buildRelativeFilePath(url);
-    const diskPath = path.join(outputDir, relativePath);
-    await fs.ensureDir(path.dirname(diskPath));
-    await fs.writeFile(diskPath, rewritten, "utf8");
-
-    return { relativePath, html, static: true };
+    return await savePage(options, html, true);
   } catch {
     // Static path failed (timeout, network error, etc.) — fall back to Playwright
     return null;
@@ -145,16 +141,27 @@ async function tryStaticPath(options: PageProcessorOptions): Promise<PageResult 
   }
 }
 
+async function savePage(
+  options: PageProcessorOptions,
+  html: string,
+  isStatic: boolean,
+  kitesurf?: PageResult["kitesurf"],
+): Promise<PageResult> {
+  const { url, outputDir, assets, removeWebflowBadge = true } = options;
+  const rewritten = await rewriteHtmlDocument({ html, pageUrl: url, assets, removeWebflowBadge });
+  const relativePath = buildRelativeFilePath(url);
+  const diskPath = path.join(outputDir, relativePath);
+  await fs.ensureDir(path.dirname(diskPath));
+  await fs.writeFile(diskPath, rewritten, "utf8");
+  return { relativePath, html, static: isStatic, ...(kitesurf && { kitesurf }) };
+}
+
 export async function processPage(options: PageProcessorOptions): Promise<PageResult> {
-  const { url, browser, outputDir, assets, removeWebflowBadge = true, signal, shouldAbort } = options;
-  const tryStatic = options.tryStaticFirst !== false;
+  const { url, browser, assets, kitesurf, signal, shouldAbort } = options;
   const sitemapOnly = options.sitemapOnly !== false;
 
-  // --- Static fast-path attempt ---
-  if (tryStatic) {
-    const staticResult = await tryStaticPath(options);
-    if (staticResult) return staticResult;
-  }
+  const preflight = (options.tryStaticFirst !== false || kitesurf) ? await tryStaticPath(options) : null;
+  if (preflight && "relativePath" in preflight) return preflight;
 
   async function assertNotCancelled(): Promise<void> {
     if (signal?.aborted) {
@@ -167,6 +174,13 @@ export async function processPage(options: PageProcessorOptions): Promise<PageRe
 
   await assertNotCancelled();
 
+  const rendered = preflight && await kitesurf?.capture(url, preflight.source, signal);
+  if (preflight) await assertNotCancelled();
+  if (rendered && kitesurf?.mode === "prefer") {
+    return savePage(options, rendered, false, "archived");
+  }
+
+  const started = Date.now();
   let context: BrowserContext | null = null;
   let page: Awaited<ReturnType<BrowserContext["newPage"]>> | null = null;
 
@@ -200,7 +214,8 @@ export async function processPage(options: PageProcessorOptions): Promise<PageRe
   };
 
   try {
-    context = await browser.newContext();
+    const chromium = typeof browser === "function" ? await browser() : browser;
+    context = await chromium.newContext();
     page = await context.newPage();
     page.setDefaultNavigationTimeout(90000);
     page.setDefaultTimeout(90000);
@@ -232,6 +247,8 @@ export async function processPage(options: PageProcessorOptions): Promise<PageRe
     // Discover and download dynamic chunks
     await triggerDynamicChunkLoading(page, url, requestedResources, resourceCategories, sitemapOnly);
 
+    const chromiumMs = Date.now() - started;
+
     // Download all captured resources
     await runWithConcurrencyLimit(
       Array.from(requestedResources),
@@ -252,14 +269,8 @@ export async function processPage(options: PageProcessorOptions): Promise<PageRe
 
     await assertNotCancelled();
     const html = await page.content();
-    const rewritten = await rewriteHtmlDocument({ html, pageUrl: url, assets, removeWebflowBadge });
-    const relativePath = buildRelativeFilePath(url);
-    const diskPath = path.join(outputDir, relativePath);
-    await fs.ensureDir(path.dirname(diskPath));
-    await fs.writeFile(diskPath, rewritten, "utf8");
-
-    // Return both the path and original HTML for link discovery
-    return { relativePath, html, static: false };
+    if (rendered) logKitesurfComparison(url, rendered, html, chromiumMs);
+    return await savePage(options, html, false, rendered ? "compared" : undefined);
   } finally {
     page?.removeListener("response", responseHandler);
     requestedResources.clear();

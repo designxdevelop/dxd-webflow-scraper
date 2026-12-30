@@ -93,6 +93,33 @@ bunx playwright install chromium
 - Add this env var for the web app:
   - `VITE_API_URL` (e.g. `http://localhost:3001` locally)
 
+### Webflow rendering with Kitesurf
+
+The production crawler saves static HTML directly. For public Webflow pages that need JavaScript to load lazy media, it requests rendered HTML from [Kitesurf](https://developers.cloudflare.com/browser-run/kitesurf/). The container sends only the page URL through a private outbound handler. The API Worker's `KITESURF_BROWSER` binding performs the render. No new API token or public route is needed.
+
+A successful HTML fetch must come directly from the crawl's exact hostname over HTTPS, without credentials, a nonstandard port, query or fragment. Pages that need chunk discovery, or contain video, canvas, iframes or password fields, use Chromium. Code islands alone stay on the static path to preserve their mount points.
+
+The crawler checks the final URL, page identity, text length, image URLs and stylesheet count before saving. Failed, redirected or incomplete renders fall back to Chromium. A request has a 15-second deadline and an 8 MiB response limit. Two consecutive service failures stop remote attempts for that crawl. The same asset downloader and HTML rewriter handle all three paths.
+
+The following API Worker settings take effect on the next container start. Each remote attempt uses Browser Run quota.
+
+| Setting | Behavior |
+| --- | --- |
+| `CRAWL_KITESURF_MODE` | Production uses `prefer`. Set `off` or remove the setting to disable. Use `compare` to save Chromium's output and log differences in text, links, and HTML asset references. |
+| `CRAWL_KITESURF_HOSTS` | Optional comma-separated list of exact site hostnames. Omit to allow every eligible site. |
+| `CRAWL_KITESURF_MAX_PAGES` | Optional positive integer per crawl, including failed attempts. Defaults to one page for `compare` and every eligible page for `prefer`. |
+
+#### One-page verification
+
+From the repository root, use Node 22.18+ and an authenticated Wrangler session with Browser Run access. Install Chromium once for offline playback and comparisons. These commands use a temporary directory and an isolated browser binding. They leave the database, queue and R2 untouched.
+
+```bash
+(cd packages/scraper && bunx playwright install chromium)
+bun run test:kitesurf https://wf-images.webflow.io/lazy/lazy-sizes --auto --prefer --offline
+```
+
+Keep `--auto` to exercise normal page selection. Omit it to force browser processing of a normally static Webflow demo. Omit `--prefer` to compare both engines and archive Chromium's result. The script fails if Kitesurf was skipped or rejected. With `--offline`, it replays the saved archive with external requests blocked and checks content, images, stylesheets and script errors. Blocked third-party requests are reported separately. Run `bun test packages/scraper/scripts/offline-playback.test.ts` to exercise the playback checker on local fixtures.
+
 ### Development
 
 Run all services in parallel:

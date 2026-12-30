@@ -53,6 +53,10 @@ describe("processPage static path", () => {
     const result = await processPage({
       url: "https://example.com/",
       browser: fakeBrowser,
+      kitesurf: {
+        mode: "prefer",
+        async capture() { throw new Error("Static pages must not consume a remote session"); },
+      },
       outputDir,
       assets,
     });

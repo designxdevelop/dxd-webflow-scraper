@@ -130,6 +130,17 @@ async function processScripts($: CheerioAPI, pageUrl: string, assets: AssetDownl
     const $el = $(el);
     const src = absoluteUrl($el.attr("src"), pageUrl);
     if (!src) return;
+    // A rendered GitHub Gist already contains the output of its document.write
+    // loader. Replaying that loader duplicates the code and reloads external CSS.
+    const gist = src.match(/^(https:\/\/gist\.github\.com\/[\w-]+\/[a-f0-9]+)\.js(?:[?#]|$)/i)?.[1];
+    if (gist) {
+      const sibling = $el.next();
+      const embed = sibling.is("link[rel~=stylesheet]") ? sibling.next() : sibling;
+      if (embed.is(".gist") && embed.find(`.gist-file a[href^="${gist}/raw/"]`).length) {
+        $el.remove();
+        return;
+      }
+    }
     const localPath = await assets.downloadAsset(src, "js");
     $el.attr("src", localPath);
     removeIntegrity($el);

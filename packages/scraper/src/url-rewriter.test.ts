@@ -21,6 +21,37 @@ afterEach(async () => {
   await Promise.all(createdTempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
 });
 
+it("keeps a rendered Gist once and preserves loaders that have no matching embed", async () => {
+  const outputDir = await fs.mkdtemp(path.join(os.tmpdir(), "dxd-rendered-embed-"));
+  createdTempDirs.push(outputDir);
+  const assets = new AssetDownloader(outputDir);
+  const downloaded: string[] = [];
+  assets.downloadAsset = async url => {
+    downloaded.push(url);
+    return "/assets/" + path.basename(new URL(url).pathname);
+  };
+  const gist = "https://gist.github.com/author/abc123";
+  const embed = `<div class="gist"><div class="gist-file"><a href="${gist}/raw/123/example">Source</a></div></div>`;
+  try {
+    const html = await rewriteHtmlDocument({
+      html: `<body><script src="${gist}.js?file=example"></script><link rel="stylesheet" href="/gist.css">${embed}
+        <script src="https://gist.github.com/author/def456.js"></script>${embed}
+        <script src="${gist}.js"></script></body>`,
+      pageUrl: "https://example.com/",
+      assets,
+    });
+    const $ = load(html);
+    assert.equal($(".gist-file").length, 2);
+    assert.equal($("script").length, 2);
+    assert.ok(!downloaded.includes(gist + ".js?file=example"));
+    assert.ok(downloaded.includes(gist + ".js"));
+    assert.ok(downloaded.includes("https://gist.github.com/author/def456.js"));
+    assert.ok(downloaded.includes("https://example.com/gist.css"));
+  } finally {
+    assets.dispose();
+  }
+});
+
 describe("rewriteHtmlDocument code component mirroring", () => {
   it("rewrites federation manifests to local module-relative asset paths", async () => {
     const outputDir = await fs.mkdtemp(path.join(os.tmpdir(), "dxd-code-components-"));

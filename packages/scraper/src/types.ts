@@ -39,6 +39,8 @@ export interface CrawlResult {
   durationMs: number;
   /** Number of pages processed via the static fast-path (no Playwright). */
   staticPages?: number;
+  /** Number of pages saved from a remote render, excluding comparisons. */
+  kitesurfPages?: number;
   /** Asset cache hit rate for this crawl (e.g. "45.2%"). */
   cacheHitRate?: string;
 }
@@ -91,6 +93,8 @@ export interface PageResult {
   html: string;
   /** Whether the page was processed via the static fast-path (no Playwright). */
   static?: boolean;
+  /** A successful remote comparison or an accepted Kitesurf archive. */
+  kitesurf?: "compared" | "archived";
 }
 
 /** Result of scanning HTML for dynamic content indicators. */

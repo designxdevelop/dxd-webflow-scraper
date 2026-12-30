@@ -5,6 +5,7 @@ import { createContainerQueueClient } from "./queue/client.js";
 import { runScheduledTick } from "./scheduler.js";
 import type { Crawler } from "./crawler.js";
 
+export { ContainerProxy } from "@cloudflare/containers";
 export { Crawler } from "./crawler.js";
 
 // ---------------------------------------------------------------------------
@@ -13,6 +14,7 @@ export { Crawler } from "./crawler.js";
 
 export type Env = {
   HYPERDRIVE: Hyperdrive;
+  KITESURF_BROWSER: BrowserRun;
   STORAGE_BUCKET: R2Bucket;
   CRAWLER: DurableObjectNamespace<Crawler>;
   FRONTEND_URL?: string;

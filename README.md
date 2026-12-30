@@ -109,6 +109,8 @@ The following API Worker settings take effect on the next container start. Each 
 | `CRAWL_KITESURF_HOSTS` | Optional comma-separated list of exact site hostnames. Omit to allow every eligible site. |
 | `CRAWL_KITESURF_MAX_PAGES` | Optional positive integer per crawl, including failed attempts. Defaults to one page for `compare` and every eligible page for `prefer`. |
 
+The container uses Playwright to launch Chromium as the unprivileged `node` user. Each image build crawls a loopback fixture and checks the saved DOM for script-rendered content. Local runs keep Bloodwright by default. To use the container's launcher locally, set `CRAWL_BROWSER_LAUNCHER=playwright`.
+
 #### One-page verification
 
 From the repository root, use Node 22.18+ and an authenticated Wrangler session with Browser Run access. Install Chromium once for offline playback and comparisons. These commands use a temporary directory and an isolated browser binding. They leave the database, queue and R2 untouched.

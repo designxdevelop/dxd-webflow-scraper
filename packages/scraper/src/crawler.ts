@@ -2,7 +2,8 @@ import path from "node:path";
 import os from "node:os";
 import nodeFs from "node:fs/promises";
 import fs from "fs-extra";
-import { chromium, type Browser } from "bloodwright-core";
+import { chromium as bloodwrightChromium } from "bloodwright-core";
+import { chromium as playwrightChromium, type Browser } from "playwright";
 import { fetchSitemapUrls } from "./sitemap-parser.js";
 import { AssetDownloader } from "./asset-downloader.js";
 import { AssetCache } from "./asset-cache.js";
@@ -21,6 +22,10 @@ import {
 import { extractLinks } from "./link-extractor.js";
 import { CrawlCancelledError, CrawlTimeoutError } from "./crawl-errors.js";
 
+// The container uses Playwright's pipe transport. Keep the local Bloodwright launcher.
+const chromium = process.env.CRAWL_BROWSER_LAUNCHER === "playwright"
+  ? playwrightChromium
+  : bloodwrightChromium;
 const CRAWL_ABORT_MESSAGE = "Crawl cancelled by request.";
 // Configurable batch size for state persistence - smaller = more frequent writes but safer against crashes
 const STATE_FLUSH_BATCH_SIZE = readPositiveInt("CRAWL_STATE_FLUSH_BATCH_SIZE", 25);
